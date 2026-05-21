@@ -1,8 +1,71 @@
-import React from 'react';
-import { View, StyleSheet } from 'react-native';
+Ôªøimport React, { useState, useEffect } from 'react';
+import { View, StyleSheet, Text, ActivityIndicator } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
+import axios from 'axios';
+
+const cities = [
+    { name: '–ú–æ—Å–∫–≤–∞', lat: 55.751244, lon: 37.618423 },
+    { name: '–°–∞–Ω–∫—Ç-–ü–µ—Ç–µ—Ä–±—É—Ä–≥', lat: 59.93428, lon: 30.3351 },
+    { name: '–ï–∫–∞—Ç–µ—Ä–∏–Ω–±—É—Ä–≥', lat: 56.8389, lon: 60.6057 },
+    { name: '–ö–∞–∑–∞–Ω—å', lat: 55.8304, lon: 49.0661 },
+    { name: '–°–∞–º–∞—Ä–∞', lat: 53.1959, lon: 50.1002 },
+    { name: '–£—Ñ–∞', lat: 54.7348, lon: 55.9579 },
+    { name: '–ù–∏–∂–Ω–∏–π –ù–æ–≤–≥–æ—Ä–æ–¥', lat: 56.3287, lon: 44.002 },
+];
 
 export default function App() {
+    const [weatherData, setWeatherData] = useState({});
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        fetchWeatherForAllCities();
+    }, []);
+
+    const fetchWeatherForAllCities = async () => {
+        try {
+            const promises = cities.map(city =>
+                axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current_weather=true&timezone=Europe/Moscow`)
+            );
+            const responses = await Promise.all(promises);
+            const data = {};
+            responses.forEach((response, index) => {
+                const cityName = cities[index].name;
+                const current = response.data.current_weather;
+                data[cityName] = {
+                    temp: current.temperature,
+                    wind: current.windspeed,
+                    weathercode: current.weathercode,
+                };
+            });
+            setWeatherData(data);
+            setLoading(false);
+        } catch (error) {
+            console.error('–û—à–∏–±–∫–∞ –∑–∞–≥—Ä—É–∑–∫–∏ –ø–æ–≥–æ–¥—ã:', error);
+            setLoading(false);
+        }
+    };
+
+    const getWeatherIcon = (code) => {
+        if (code === 0) return '‚òÄÔ∏è';
+        if (code === 1 || code === 2) return '‚õÖ';
+        if (code === 3) return '‚òÅÔ∏è';
+        if (code >= 45 && code <= 48) return 'üå´Ô∏è';
+        if ((code >= 51 && code <= 55) || (code >= 56 && code <= 57)) return 'üåßÔ∏è';
+        if ((code >= 61 && code <= 65) || (code >= 66 && code <= 67)) return 'üåßÔ∏è';
+        if (code >= 71 && code <= 77) return '‚ùÑÔ∏è';
+        if (code >= 80 && code <= 82) return 'üåßÔ∏è';
+        if (code >= 95 && code <= 99) return '‚õàÔ∏è';
+        return 'üå°Ô∏è';
+    };
+
+    if (loading) {
+        return (
+            <View style={styles.loading}>
+                <ActivityIndicator size="large" color="#0000ff" />
+            </View>
+        );
+    }
+
     return (
         <View style={styles.container}>
             <MapView
@@ -14,13 +77,22 @@ export default function App() {
                     longitudeDelta: 10,
                 }}
             >
-                <Marker coordinate={{ latitude: 55.751244, longitude: 37.618423 }} title="ÃÓÒÍ‚‡" />
-                <Marker coordinate={{ latitude: 59.93428, longitude: 30.3351 }} title="—‡ÌÍÚ-œÂÚÂ·Û„" />
-                <Marker coordinate={{ latitude: 56.8389, longitude: 60.6057 }} title="≈Í‡ÚÂËÌ·Û„" />
-                <Marker coordinate={{ latitude: 55.8304, longitude: 49.0661 }} title=" ‡Á‡Ì¸" />
-                <Marker coordinate={{ latitude: 53.1959, longitude: 50.1002 }} title="—‡Ï‡‡" />
-                <Marker coordinate={{ latitude: 54.7348, longitude: 55.9579 }} title="”Ù‡" />
-                <Marker coordinate={{ latitude: 56.3287, longitude: 44.002 }} title="ÕËÊÌËÈ ÕÓ‚„ÓÓ‰" />
+                {cities.map(city => (
+                    <Marker
+                        key={city.name}
+                        coordinate={{ latitude: city.lat, longitude: city.lon }}
+                        title={city.name}
+                        description={
+                            weatherData[city.name]
+                                ? `${weatherData[city.name].temp}¬∞C, –≤–µ—Ç–µ—Ä ${weatherData[city.name].wind} –º/—Å`
+                                : '–ù–µ—Ç –¥–∞–Ω–Ω—ã—Ö'
+                        }
+                    >
+                        <Text style={styles.markerText}>
+                            {weatherData[city.name] ? getWeatherIcon(weatherData[city.name].weathercode) : 'üå°Ô∏è'}
+                        </Text>
+                    </Marker>
+                ))}
             </MapView>
         </View>
     );
@@ -29,9 +101,21 @@ export default function App() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#fff',
     },
     map: {
         flex: 1,
+    },
+    loading: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    markerText: {
+        fontSize: 30,
+        textAlign: 'center',
+        backgroundColor: 'rgba(255,255,255,0.7)',
+        borderRadius: 20,
+        padding: 5,
+        overflow: 'hidden',
     },
 });
