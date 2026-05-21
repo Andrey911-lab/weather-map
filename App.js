@@ -1,7 +1,9 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Text, ActivityIndicator, TouchableOpacity, ScrollView } from 'react-native';
+import { View, StyleSheet, Text, ActivityIndicator, TouchableOpacity, ScrollView, Slider, Dimensions } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import axios from 'axios';
+
+const { width } = Dimensions.get('window');
 
 const cities = [
     { name: 'Москва', lat: 55.751244, lon: 37.618423 },
@@ -17,6 +19,7 @@ export default function App() {
     const [weatherData, setWeatherData] = useState({});
     const [loading, setLoading] = useState(true);
     const [activeLayer, setActiveLayer] = useState('temperature');
+    const [cloudOpacity, setCloudOpacity] = useState(0.5);
     const mapRef = useRef(null);
 
     useEffect(() => {
@@ -26,7 +29,7 @@ export default function App() {
     const fetchWeatherForAllCities = async () => {
         try {
             const promises = cities.map(city =>
-                axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current_weather=true&hourly=temperature_2m,precipitation,cloudcover,pressure_msl,windspeed_10m&timezone=Europe/Moscow`)
+                axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current_weather=true&hourly=temperature_2m,precipitation,cloudcover,pressure_msl,windspeed_10m,winddirection_10m&timezone=Europe/Moscow`)
             );
             const responses = await Promise.all(promises);
             const data = {};
@@ -37,6 +40,7 @@ export default function App() {
                 data[cityName] = {
                     temp: current.temperature,
                     wind: current.windspeed,
+                    windDir: current.winddirection || 0,
                     weathercode: current.weathercode,
                     precipitation: hourly.precipitation[0] || 0,
                     cloudcover: hourly.cloudcover[0] || 0,
@@ -64,12 +68,35 @@ export default function App() {
         return '🌡️';
     };
 
+    const getTempColor = (temp) => {
+        if (temp <= -10) return '#00BFFF';
+        if (temp < 0) return '#1E90FF';
+        if (temp < 10) return '#90EE90';
+        if (temp < 20) return '#FFD700';
+        if (temp < 30) return '#FF8C00';
+        return '#FF4500';
+    };
+
+    const getPressureColor = (pressure) => {
+        if (pressure < 1000) return '#FF0000';
+        if (pressure < 1010) return '#FF6666';
+        if (pressure < 1020) return '#66FF66';
+        if (pressure < 1030) return '#0066CC';
+        return '#0000FF';
+    };
+
+    const getWindArrow = (deg) => {
+        const directions = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+        const index = Math.round(deg / 45) % 8;
+        return directions[index];
+    };
+
     const getLayerValue = (cityData, layer) => {
         if (!cityData) return '...';
         switch (layer) {
             case 'temperature': return `${cityData.temp}°C`;
             case 'precipitation': return `${cityData.precipitation} мм`;
-            case 'wind': return `${cityData.wind} м/с`;
+            case 'wind': return `${cityData.wind} м/с ${getWindArrow(cityData.windDir)}`;
             case 'cloudcover': return `${cityData.cloudcover}%`;
             case 'pressure': return `${cityData.pressure} гПа`;
             default: return '';
@@ -81,7 +108,7 @@ export default function App() {
         switch (layer) {
             case 'temperature': return `Температура: ${cityData.temp}°C`;
             case 'precipitation': return `Осадки: ${cityData.precipitation} мм`;
-            case 'wind': return `Ветер: ${cityData.wind} м/с`;
+            case 'wind': return `Ветер: ${cityData.wind} м/с, направление ${cityData.windDir}° ${getWindArrow(cityData.windDir)}`;
             case 'cloudcover': return `Облачность: ${cityData.cloudcover}%`;
             case 'pressure': return `Давление: ${cityData.pressure} гПа`;
             default: return '';
@@ -98,19 +125,17 @@ export default function App() {
     };
 
     const showAllMarkers = () => {
-        const latitudes = cities.map(c => c.lat);
-        const longitudes = cities.map(c => c.lon);
-        const minLat = Math.min(...latitudes);
-        const maxLat = Math.max(...latitudes);
-        const minLon = Math.min(...longitudes);
-        const maxLon = Math.max(...longitudes);
-        const deltaLat = maxLat - minLat + 2;
-        const deltaLon = maxLon - minLon + 2;
+        const lats = cities.map(c => c.lat);
+        const lons = cities.map(c => c.lon);
+        const minLat = Math.min(...lats);
+        const maxLat = Math.max(...lats);
+        const minLon = Math.min(...lons);
+        const maxLon = Math.max(...lons);
         mapRef.current?.animateToRegion({
             latitude: (minLat + maxLat) / 2,
             longitude: (minLon + maxLon) / 2,
-            latitudeDelta: deltaLat,
-            longitudeDelta: deltaLon,
+            latitudeDelta: maxLat - minLat + 2,
+            longitudeDelta: maxLon - minLon + 2,
         }, 1000);
     };
 
@@ -134,18 +159,33 @@ export default function App() {
                     longitudeDelta: 10,
                 }}
             >
-                {cities.map(city => (
-                    <Marker
-                        key={city.name}
-                        coordinate={{ latitude: city.lat, longitude: city.lon }}
-                        title={city.name}
-                        description={getLayerDescription(weatherData[city.name], activeLayer)}
-                    >
-                        <Text style={styles.markerText}>
-                            {weatherData[city.name] ? getWeatherIcon(weatherData[city.name].weathercode) : '🌡️'}
-                        </Text>
-                    </Marker>
-                ))}
+                {cities.map(city => {
+                    const cityData = weatherData[city.name];
+                    const tempColor = getTempColor(cityData?.temp);
+                    return (
+                        <Marker
+                            key={city.name}
+                            coordinate={{ latitude: city.lat, longitude: city.lon }}
+                            title={city.name}
+                            description={getLayerDescription(cityData, activeLayer)}
+                        >
+                            <View style={[styles.markerContainer, { backgroundColor: tempColor + 'CC' }]}>
+                                <Text style={styles.markerIcon}>
+                                    {cityData ? getWeatherIcon(cityData.weathercode) : '🌡️'}
+                                </Text>
+                                {activeLayer === 'temperature' && cityData && (
+                                    <Text style={styles.markerValue}>{Math.round(cityData.temp)}°</Text>
+                                )}
+                                {activeLayer === 'wind' && cityData && (
+                                    <Text style={styles.markerValue}>{getWindArrow(cityData.windDir)}</Text>
+                                )}
+                                {activeLayer === 'pressure' && cityData && (
+                                    <View style={[styles.pressureDot, { backgroundColor: getPressureColor(cityData.pressure) }]} />
+                                )}
+                            </View>
+                        </Marker>
+                    );
+                })}
             </MapView>
 
             <View style={styles.buttonRow}>
@@ -165,21 +205,39 @@ export default function App() {
                         onPress={() => setActiveLayer(layer)}
                     >
                         <Text style={styles.layerText}>
-                            {layer === 'temperature' ? 'Температура' :
-                                layer === 'precipitation' ? 'Осадки' :
-                                    layer === 'wind' ? 'Ветер' :
-                                        layer === 'cloudcover' ? 'Облачность' : 'Давление'}
+                            {layer === 'temperature' ? '🌡️ Темп' : ''}
+                            {layer === 'precipitation' ? '🌧️ Осадки' : ''}
+                            {layer === 'wind' ? '💨 Ветер' : ''}
+                            {layer === 'cloudcover' ? '☁️ Облачность' : ''}
+                            {layer === 'pressure' ? '📊 Давление' : ''}
                         </Text>
                     </TouchableOpacity>
                 ))}
             </ScrollView>
 
+            {activeLayer === 'cloudcover' && (
+                <View style={styles.sliderContainer}>
+                    <Text style={styles.sliderLabel}>Прозрачность облачности</Text>
+                    <Slider
+                        style={styles.slider}
+                        minimumValue={0}
+                        maximumValue={1}
+                        value={cloudOpacity}
+                        onValueChange={setCloudOpacity}
+                        minimumTrackTintColor="#1E90FF"
+                        maximumTrackTintColor="#ddd"
+                    />
+                    <Text style={styles.sliderValue}>{(cloudOpacity * 100).toFixed(0)}%</Text>
+                </View>
+            )}
+
             <View style={styles.infoPanel}>
                 <Text style={styles.infoText}>
-                    Слой: {activeLayer === 'temperature' ? 'Температура' :
-                        activeLayer === 'precipitation' ? 'Осадки' :
-                            activeLayer === 'wind' ? 'Ветер' :
-                                activeLayer === 'cloudcover' ? 'Облачность' : 'Давление'}
+                    Слой: {activeLayer === 'temperature' ? 'Температура (цвет маркера)' :
+                        activeLayer === 'precipitation' ? 'Осадки (мм)' :
+                            activeLayer === 'wind' ? 'Ветер (скорость + стрелка)' :
+                                activeLayer === 'cloudcover' ? `Облачность (прозрачность ${(cloudOpacity * 100).toFixed(0)}%)` :
+                                    'Давление (цветовая точка)'}
                 </Text>
             </View>
         </View>
@@ -187,78 +245,42 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-    },
-    map: {
-        flex: 1,
-    },
-    loading: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    markerText: {
-        fontSize: 30,
-        textAlign: 'center',
-        backgroundColor: 'rgba(255,255,255,0.7)',
-        borderRadius: 20,
-        padding: 5,
-        overflow: 'hidden',
-    },
+    container: { flex: 1 },
+    map: { flex: 1 },
+    loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
     buttonRow: {
-        position: 'absolute',
-        top: 40,
-        left: 10,
-        right: 10,
-        flexDirection: 'row',
-        justifyContent: 'space-between',
+        position: 'absolute', top: 40, left: 10, right: 10,
+        flexDirection: 'row', justifyContent: 'space-between',
     },
-    button: {
-        backgroundColor: 'rgba(0,0,0,0.7)',
-        padding: 10,
-        borderRadius: 8,
-        marginHorizontal: 5,
-    },
-    buttonText: {
-        color: 'white',
-        fontWeight: 'bold',
-    },
+    button: { backgroundColor: 'rgba(0,0,0,0.7)', padding: 10, borderRadius: 8, marginHorizontal: 5 },
+    buttonText: { color: 'white', fontWeight: 'bold' },
     layerPanel: {
-        position: 'absolute',
-        bottom: 80,
-        left: 10,
-        right: 10,
-        maxHeight: 50,
-        backgroundColor: 'rgba(255,255,255,0.9)',
-        borderRadius: 8,
+        position: 'absolute', bottom: 100, left: 10, right: 10,
+        maxHeight: 50, backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 8,
         paddingHorizontal: 5,
     },
-    layerButton: {
-        paddingHorizontal: 15,
-        paddingVertical: 10,
-        marginHorizontal: 5,
-        borderRadius: 20,
-        backgroundColor: '#ddd',
-    },
-    activeLayer: {
-        backgroundColor: '#2196F3',
-    },
-    layerText: {
-        fontWeight: 'bold',
-    },
+    layerButton: { paddingHorizontal: 15, paddingVertical: 10, marginHorizontal: 5, borderRadius: 20, backgroundColor: '#ddd' },
+    activeLayer: { backgroundColor: '#2196F3' },
+    layerText: { fontWeight: 'bold' },
     infoPanel: {
-        position: 'absolute',
-        bottom: 20,
-        left: 10,
-        right: 10,
-        backgroundColor: 'rgba(0,0,0,0.7)',
-        padding: 8,
-        borderRadius: 8,
+        position: 'absolute', bottom: 20, left: 10, right: 10,
+        backgroundColor: 'rgba(0,0,0,0.7)', padding: 8, borderRadius: 8, alignItems: 'center',
+    },
+    infoText: { color: 'white', fontSize: 12 },
+    markerContainer: {
+        alignItems: 'center', justifyContent: 'center',
+        borderRadius: 30, padding: 5, minWidth: 50,
+        borderWidth: 1, borderColor: 'white',
+    },
+    markerIcon: { fontSize: 24, textAlign: 'center' },
+    markerValue: { fontSize: 12, fontWeight: 'bold', color: 'black', backgroundColor: 'rgba(255,255,255,0.7)', borderRadius: 10, paddingHorizontal: 4 },
+    pressureDot: { width: 12, height: 12, borderRadius: 6, marginTop: 2 },
+    sliderContainer: {
+        position: 'absolute', bottom: 180, left: 20, right: 20,
+        backgroundColor: 'rgba(0,0,0,0.8)', borderRadius: 10, padding: 12,
         alignItems: 'center',
     },
-    infoText: {
-        color: 'white',
-        fontSize: 14,
-    },
+    sliderLabel: { color: 'white', marginBottom: 5 },
+    slider: { width: width - 80, height: 40 },
+    sliderValue: { color: 'white', marginTop: 5 },
 });
